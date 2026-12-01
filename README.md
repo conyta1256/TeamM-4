@@ -1,55 +1,64 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+## El proyecto
+La pagina se creó con el proposito de facilitar el aprendizaje y turismo de diferentes estructuras emblematicas de la ciudad de Valdivia a traves de un juego tipo Quiz dirigido especialmente a turistas que esten interesados en aprender datos historicos y/o conocer nuevas rutas de turismo para futuros viajes.
 
-## Getting Started
+## Como se juega
 
-First, run the development server:
+(implementado)
+(*a implementar*)
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
-```
+Al abrir la pagina se presenta la pantalla principal con el titulo y dos o 3 botones dependiendo si a jugado antes, *el botón con una interrogante abre una pestaña guia para aprender a jugar* , el botón verde de en medio es para comenzar partida. En caso de que si ha jugado antes se volverá un botón para continuar la partida pasada y aparece un botón blanco debajo de este con la opción de crear una partida nueva.
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Al iniciar la partida *el juego hace zoom a un punto de interés* el cual será aleatorio que si se presiona abre un popup con una pregunta relacionada con el lugar. Hay 3 respuestas posible de las cuales una es correcta abriendo dos casos posibles:
 
-You can start editing the page by modifying `app/page.js`. The page auto-updates as you edit the file.
+  1.- Al presionar la respuesta correcta el punto de interés se volverá verde,*te mostrará informcación pertinente al lugar y que guarda relación con la pregunta*, te dará su puntaje correspondiente en función de su dificultad y *el juego te llevará al siguiente punto debloqueado para continuar el juego*.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+  2.- Al presionar la respuesta incorrecta *el punto de interés se cerrará temporalmente*, te mostrará informcación pertinente al lugar y que guarda relación con la pregunta y *el juego te llevará a un punto nuevo para continuar*
 
-## Almacenamiento del log en Neon
+*Acabado todos los puntos se abre una pestaña mostrando su puntaje conseguido según la cantidad de respuestas correctas y si ha fallado en alguna.*
 
-La aplicación acumula los eventos en `localStorage` y envía un lote al servidor cada 20 acciones. Los lotes incompletos se envían al salir de la página o al volver a abrirla. Si Neon no confirma el guardado, la cola permanece en el navegador para reintentarla; cada lote tiene un ID único para que esos reintentos no dupliquen datos.
+## Antes de comenzar
 
-Se puede Configurar en `DATABASE_URL` en `.env.local` con la cadena de conexión de Neon. La variable solo se usa en la API del servidor.
+  ## Es necesario tener instalado:
+  .
+  .
+  .
+  .
+  ## Configurar el spreedsheat
+  .
+  .
+  .
+  ## Almacenamiento del log en Neon
 
-Crea la tabla que usa la API en Neon:
+  La aplicación acumula los eventos en `localStorage` y envía un lote al servidor cada 20 acciones. Los lotes incompletos se envían al salir de la página o al volver a abrirla. Si Neon no confirma el guardado, la cola permanece en el navegador para reintentarla; cada lote tiene un ID único para que esos reintentos no dupliquen datos.
 
-```sql
-CREATE TABLE public.log_batches (
-  session_id text NOT NULL,
-  batch_id uuid PRIMARY KEY,
-  events jsonb NOT NULL,
-  created_at timestamptz NOT NULL DEFAULT now()
-);
-```
+  Se puede Configurar en `DATABASE_URL` en `.env.local` con la cadena de conexión de Neon. La variable solo se usa en la API del servidor.
 
-La ruta `app/api/log/route.js` acepta hasta 20 eventos por lote. Su endpoint `GET /api/log` devuelve los eventos almacenados en formato individual.
+  Crea la tabla que usa la API en Neon:
 
-## Learn More
+  ```sql
+  CREATE TABLE public.log_batches (
+    session_id text NOT NULL,
+    batch_id uuid PRIMARY KEY,
+    events jsonb NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now()
+  );
+  ```
 
-To learn more about Next.js, take a look at the following resources:
+  La ruta `app/api/log/route.js` acepta hasta 20 eventos por lote. Su endpoint `GET /api/log` devuelve los eventos almacenados en formato individual.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Estructura y arquitectura del codigo
+.
+.
+.
+## problemas prendientes
+Es necesario mejorar las facilidades visuales del juego tales como el zoom, la apertura de los popup, etc... Hacer el juego mas dinamico.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+Implementar el sistema de rutas en base al GPS
 
-## Deploy on Vercel
+Configurar la pagina para que sea jugable tambien en dispositivos celulares
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+Depurar el codigo, documentarlo correctamente
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Definir y comenzar plan de pruebas donde se verificaran posibles errores (debug)
+
+Testeo de usuarios externos al proyecto y obtener retroalimentación
