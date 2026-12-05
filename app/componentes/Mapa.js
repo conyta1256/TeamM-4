@@ -1,7 +1,7 @@
 "use client";
 
-import { MapContainer, TileLayer, Marker, Popup, useMap } from "react-leaflet";
-import { useEffect, useRef, useState } from "react";
+import { MapContainer, TileLayer, Marker, Popup, Circle, Polyline, useMap } from "react-leaflet";
+import { useEffect, useMemo, useRef, useState } from "react";
 import "leaflet/dist/leaflet.css";
 import L from "leaflet";
 
@@ -19,9 +19,10 @@ const ICONO_PREGUNTA = L.divIcon({
   iconAnchor: [18, 44],
   popupAnchor: [0, -40],
 });
+
 const ICONO_CORRECTO = L.divIcon({
   className: "question-marker correcto",
-  html: "✓", // O una "X" si prefieres
+  html: "✓",
   iconSize: [36, 44],
   iconAnchor: [18, 44],
   popupAnchor: [0, -40],
@@ -29,10 +30,18 @@ const ICONO_CORRECTO = L.divIcon({
 
 const ICONO_INCORRECTO = L.divIcon({
   className: "question-marker incorrecto",
-  html: "✕", // Marca visual de error
+  html: "✕",
   iconSize: [36, 44],
   iconAnchor: [18, 44],
   popupAnchor: [0, -40],
+});
+
+// Punto azul con borde blanco, como en las apps de mapas
+const ICONO_USUARIO = L.divIcon({
+  className: "marcador-usuario",
+  html: '<div style="width:18px;height:18px;border-radius:50%;background:#1a73e8;border:3px solid #fff;box-shadow:0 0 0 2px rgba(26,115,232,0.35),0 1px 4px rgba(0,0,0,0.4)"></div>',
+  iconSize: [24, 24],
+  iconAnchor: [12, 12],
 });
 
 const VALDIVIA_CENTER = [-39.8142, -73.2459];
@@ -40,6 +49,24 @@ const VALDIVIA_BOUNDS = [
   [-39.95, -73.45],
   [-39.68, -73.04],
 ];
+
+function dentroDeLimites({ lat, lng }) {
+  return (
+    lat >= VALDIVIA_BOUNDS[0][0]
+    && lat <= VALDIVIA_BOUNDS[1][0]
+    && lng >= VALDIVIA_BOUNDS[0][1]
+    && lng <= VALDIVIA_BOUNDS[1][1]
+  );
+}
+
+function mezclar(lista) {
+  const copia = [...lista];
+  for (let i = copia.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copia[i], copia[j]] = [copia[j], copia[i]];
+  }
+  return copia;
+}
 
 function ControlarZoom({ habilitado }) {
   const map = useMap();
@@ -115,12 +142,11 @@ function AutoPanPopup() {
       const marker = e.popup._source;
       if (marker) {
         const latLng = marker.getLatLng();
-        
-        // Centramos el mapa en el marcador, desplazándolo ligeramente hacia abajo 
-        // para que la tarjeta del popup (que se abre hacia arriba) tenga espacio de sobra.
+
+        // Desplaza ligeramente el centro para que el popup (que abre hacia arriba) tenga espacio.
         map.setView([latLng.lat + 0.003, latLng.lng], map.getZoom(), {
           animate: true,
-          duration: 0.3
+          duration: 0.3,
         });
       }
     };
@@ -133,38 +159,106 @@ function AutoPanPopup() {
 
   return null;
 }
+
+// Mueve el mapa a la ubicación del usuario cuando cambia `solicitud`
+function CentrarEnUsuario({ ubicacion, solicitud }) {
+  const map = useMap();
+  const ultimaSolicitud = useRef(solicitud);
+
+  useEffect(() => {
+    if (solicitud === ultimaSolicitud.current) return;
+    ultimaSolicitud.current = solicitud;
+
+    if (!ubicacion || !dentroDeLimites(ubicacion)) return;
+
+    map.flyTo([ubicacion.lat, ubicacion.lng], Math.max(map.getZoom(), 16), {
+      duration: 0.8,
+    });
+  }, [solicitud, ubicacion, map]);
+
+  return null;
+}
+
+// Las opciones se mezclan una sola vez por punto, no en cada render
+function OpcionesRespuesta({ punto, onElegir }) {
+  const opciones = useMemo(
+    () => mezclar(
+      [punto.respuesta1, punto.respuesta2 ?? punto.repsuesta2, punto.respuesta3].filter(Boolean),
+    ),
+    [punto.respuesta1, punto.respuesta2, punto.repsuesta2, punto.respuesta3],
+  );
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: "6px", marginTop: "8px" }}>
+      <p style={{ margin: 0, fontSize: "12px", fontWeight: "bold" }}>Selecciona una respuesta:</p>
+      {opciones.map((opcion) => (
+        <button
+          key={opcion}
+          onClick={() => onElegir(punto, opcion)}
+          style={{
+            padding: "6px 10px",
+            background: "#f0f0f0",
+            border: "1px solid #ccc",
+            borderRadius: "4px",
+            cursor: "pointer",
+            textAlign: "left",
+            fontSize: "13px",
+          }}
+        >
+          {opcion}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export default function Mapa({
   marcadores = [],
   zoomHabilitado = false,
+  ubicacionUsuario = null,
+  solicitudCentrado = 0,
+  ruta = null,
+  rutaAproximada = false,
   onEvento = () => {},
   onRespuestaCorrecta = () => {},
 }) {
   const [mensajesFeedback, setMensajesFeedback] = useState({});
-  // Estado para llevar el registro visual de qué puntos fallaron o acertaron
   const [estadosPuntos, setEstadosPuntos] = useState({});
+  const temporizadores = useRef([]);
+
+  useEffect(() => {
+    const pendientes = temporizadores.current;
+    return () => pendientes.forEach(clearTimeout);
+  }, []);
 
   const manejarRespuesta = (punto, opcionSeleccionada) => {
-    const esCorrecta = (opcionSeleccionada === punto.respuesta3);
+    // Un punto ya acertado no puede volver a puntuar
+    if (punto.respondido || estadosPuntos[punto.id] === "correcto") return;
+
+    const esCorrecta = opcionSeleccionada === punto.respuesta3;
 
     if (esCorrecta) {
-      setEstadosPuntos((prev) => ({ ...prev, [punto.id]: 'correcto' }));
+      setEstadosPuntos((prev) => ({ ...prev, [punto.id]: "correcto" }));
       setMensajesFeedback((prev) => ({
         ...prev,
-        [punto.id]: { texto: "¡Correcto! Nuevo punto desbloqueado.", esError: false }
+        [punto.id]: { texto: "¡Correcto! Nuevo punto desbloqueado.", esError: false },
       }));
 
-      setTimeout(() => {
-        onRespuestaCorrecta(punto.id, punto.puntaje || 10);
-      }, 1000);
+      temporizadores.current.push(
+        setTimeout(() => {
+          onRespuestaCorrecta(punto.id, punto.puntaje || 10);
+        }, 1000),
+      );
     } else {
-      // Si falla, cambiamos su estado a 'incorrecto' para reflejarlo en el marcador
-      setEstadosPuntos((prev) => ({ ...prev, [punto.id]: 'incorrecto' }));
+      setEstadosPuntos((prev) => ({ ...prev, [punto.id]: "incorrecto" }));
       setMensajesFeedback((prev) => ({
         ...prev,
-        [punto.id]: { texto: "Incorrecto, prueba otra vez.", esError: true }
+        [punto.id]: { texto: "Incorrecto, prueba otra vez.", esError: true },
       }));
     }
   };
+
+  const mostrarUsuario = ubicacionUsuario && dentroDeLimites(ubicacionUsuario);
 
   return (
     <MapContainer
@@ -180,27 +274,60 @@ export default function Mapa({
       <ControlarZoom habilitado={zoomHabilitado} />
       <RegistrarInteracciones onEvento={onEvento} />
       <AutoPanPopup />
+      <CentrarEnUsuario ubicacion={ubicacionUsuario} solicitud={solicitudCentrado} />
       <TileLayer
-        attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+        attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> | Rutas: <a href="https://routing.openstreetmap.de/about.html">OSRM / FOSSGIS</a>'
         url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
       />
 
+      {ruta && ruta.length > 1 && (
+        <Polyline
+          positions={ruta}
+          interactive={false}
+          pathOptions={{
+            color: "#1a73e8",
+            weight: 5,
+            opacity: 0.8,
+            // Línea punteada cuando es una recta aproximada y no una ruta real
+            dashArray: rutaAproximada ? "8 10" : undefined,
+          }}
+        />
+      )}
+
+      {mostrarUsuario && (
+        <>
+          <Circle
+            center={[ubicacionUsuario.lat, ubicacionUsuario.lng]}
+            radius={ubicacionUsuario.precision || 0}
+            interactive={false}
+            pathOptions={{
+              color: "#1a73e8",
+              weight: 1,
+              fillColor: "#1a73e8",
+              fillOpacity: 0.12,
+            }}
+          />
+          <Marker
+            position={[ubicacionUsuario.lat, ubicacionUsuario.lng]}
+            icon={ICONO_USUARIO}
+            interactive={false}
+            keyboard={false}
+            zIndexOffset={1000}
+          />
+        </>
+      )}
+
       {marcadores
-        .filter(({ position }) =>
-          position.lat >= VALDIVIA_BOUNDS[0][0]
-          && position.lat <= VALDIVIA_BOUNDS[1][0]
-          && position.lng >= VALDIVIA_BOUNDS[0][1]
-          && position.lng <= VALDIVIA_BOUNDS[1][1]
-        )
+        .filter(({ position }) => dentroDeLimites(position))
         .map((punto) => {
           const feedback = mensajesFeedback[punto.id];
           const estado = estadosPuntos[punto.id];
+          const yaRespondido = punto.respondido || estado === "correcto";
 
-          // Determinar qué icono mostrar según el estado actual del punto
           let iconoActual = ICONO_PREGUNTA;
-          if (punto.respondido || estado === 'correcto') {
+          if (yaRespondido) {
             iconoActual = ICONO_CORRECTO;
-          } else if (estado === 'incorrecto') {
+          } else if (estado === "incorrecto") {
             iconoActual = ICONO_INCORRECTO;
           }
 
@@ -219,61 +346,37 @@ export default function Mapa({
                 }),
               }}
             >
-              <Popup autoPan={true} autoPanPadding={[50, 50]}> 
-              <strong>{punto.nombre}</strong>
-              {punto.fecha && <p><strong>Fecha:</strong> {punto.fecha}</p>}
-              {punto.info && <p>{punto.info}</p>}
-              {punto.pregunta && <p><strong>Pregunta:</strong> {punto.pregunta}</p>}
-              
-              {/* Opciones interactivas de respuesta */}
-              {(!punto.respondido && estado !== 'correcto') && (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', marginTop: '8px' }}>
-                  <p style={{ margin: 0, fontSize: '12px', fontWeight: 'bold' }}>Selecciona una respuesta:</p>
-                  {[
-                    punto.respuesta1, 
-                    punto.respuesta2 ?? punto.repsuesta2, 
-                    punto.respuesta3
-                  ]
-                    .filter(Boolean)
-                    .sort(() => Math.random() - 0.5)
-                    .map((opcion, idx) => (
-                      <button
-                        key={idx}
-                        onClick={() => manejarRespuesta(punto, opcion)}
-                        style={{
-                          padding: '6px 10px',
-                          background: '#f0f0f0',
-                          border: '1px solid #ccc',
-                          borderRadius: '4px',
-                          cursor: 'pointer',
-                          textAlign: 'left',
-                          fontSize: '13px'
-                        }}
-                      >
-                        {opcion}
-                      </button>
-                    ))}
-                </div>
-              )}
+              <Popup autoPan={true} autoPanPadding={[50, 50]}>
+                <strong>{punto.nombre}</strong>
+                {punto.fecha && <p><strong>Fecha:</strong> {punto.fecha}</p>}
+                {punto.info && <p>{punto.info}</p>}
+                {punto.pregunta && <p><strong>Pregunta:</strong> {punto.pregunta}</p>}
 
-              {feedback && (
-                <p style={{
-                  marginTop: '8px',
-                  fontWeight: 'bold',
-                  color: feedback.esError ? 'red' : 'green',
-                  fontSize: '13px'
-                }}>
-                  {feedback.texto}
-                </p>
-              )}
+                {!yaRespondido && (
+                  <OpcionesRespuesta punto={punto} onElegir={manejarRespuesta} />
+                )}
 
-              {(punto.respondido || estado === 'correcto') && (
-                <p style={{ color: 'green', fontWeight: 'bold', marginTop: '8px' }}>¡Pregunta respondida con éxito!</p>
-              )}
+                {feedback && (
+                  <p style={{
+                    marginTop: "8px",
+                    fontWeight: "bold",
+                    color: feedback.esError ? "red" : "green",
+                    fontSize: "13px",
+                  }}>
+                    {feedback.texto}
+                  </p>
+                )}
 
-            {punto.puntaje != null && <p style={{ marginTop: '8px' }}><strong>Puntaje:</strong> {punto.puntaje}</p>}
-          </Popup>
-                
+                {yaRespondido && (
+                  <p style={{ color: "green", fontWeight: "bold", marginTop: "8px" }}>
+                    ¡Pregunta respondida con éxito!
+                  </p>
+                )}
+
+                {punto.puntaje != null && (
+                  <p style={{ marginTop: "8px" }}><strong>Puntaje:</strong> {punto.puntaje}</p>
+                )}
+              </Popup>
             </Marker>
           );
         })}

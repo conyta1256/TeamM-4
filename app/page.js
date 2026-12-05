@@ -4,7 +4,8 @@ import dynamic from "next/dynamic";
 import { useCallback, useEffect, useRef, useState } from "react";
 import styles from "./page.module.css";
 
-const Map = dynamic(() => import("./componentes/Mapa"), {
+// Renombrado para no pisar el Map global de JavaScript
+const MapaDinamico = dynamic(() => import("./componentes/Mapa"), {
   ssr: false,
 });
 
@@ -12,16 +13,70 @@ const CLAVE_PROGRESO = "tour-valdivia-progreso";
 const CLAVE_LOG_PENDIENTE = "tour-valdivia-log-pendiente-v1";
 const TAMANO_LOTE_LOG = 20;
 
+// Debe coincidir con VALDIVIA_BOUNDS de Mapa.js
+const LIMITES_VALDIVIA = [
+  [-39.95, -73.45],
+  [-39.68, -73.04],
+];
+
+function estaEnValdivia({ lat, lng }) {
+  return (
+    lat >= LIMITES_VALDIVIA[0][0]
+    && lat <= LIMITES_VALDIVIA[1][0]
+    && lng >= LIMITES_VALDIVIA[0][1]
+    && lng <= LIMITES_VALDIVIA[1][1]
+  );
+}
+
+// Distancia en metros entre dos coordenadas (fórmula de Haversine)
+function distanciaMetros(a, b) {
+  const R = 6371000;
+  const rad = (grados) => (grados * Math.PI) / 180;
+  const dLat = rad(b.lat - a.lat);
+  const dLng = rad(b.lng - a.lng);
+  const h = Math.sin(dLat / 2) ** 2
+    + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+
+// Índice del candidato más cercano al usuario. Si no hay ubicación
+// (o el usuario está fuera de Valdivia) elige al azar.
+function elegirIndiceMasCercano(candidatos, ubicacion) {
+  if (!ubicacion || !estaEnValdivia(ubicacion)) {
+    return Math.floor(Math.random() * candidatos.length);
+  }
+
+  let mejorIndice = 0;
+  let mejorDistancia = Infinity;
+  candidatos.forEach((candidato, indice) => {
+    const distancia = distanciaMetros(ubicacion, candidato.position);
+    if (distancia < mejorDistancia) {
+      mejorDistancia = distancia;
+      mejorIndice = indice;
+    }
+  });
+  return mejorIndice;
+}
+
+function formatearDistancia(metros) {
+  return metros < 1000 ? `${Math.round(metros)} m` : `${(metros / 1000).toFixed(1)} km`;
+}
+
 function leerLotesPendientes() {
   const contenido = window.localStorage.getItem(CLAVE_LOG_PENDIENTE);
   if (!contenido) return [];
 
-  const lotes = JSON.parse(contenido);
-  if (!Array.isArray(lotes)) {
-    throw new Error("La cola local del log tiene un formato inválido.");
+  try {
+    const lotes = JSON.parse(contenido);
+    if (Array.isArray(lotes)) return lotes;
+  } catch {
+    // cae al reinicio de abajo
   }
 
-  return lotes;
+  // Una cola dañada bloquearía el log para siempre: se reinicia.
+  console.error("La cola local del log estaba dañada; se reinició.");
+  window.localStorage.removeItem(CLAVE_LOG_PENDIENTE);
+  return [];
 }
 
 function guardarLotesPendientes(lotes) {
@@ -36,7 +91,24 @@ export default function Home() {
   const [puntuacionTotal, setPuntuacionTotal] = useState(0);
   const [preguntasRespondidas, setPreguntasRespondidas] = useState([]);
   const [progresoCargado, setProgresoCargado] = useState(false);
+  const [tourCompletado, setTourCompletado] = useState(false);
+  const [esperandoPrimerPunto, setEsperandoPrimerPunto] = useState(false);
+  const [esperaAgotada, setEsperaAgotada] = useState(false);
+  const [ruta, setRuta] = useState(null); // { coordenadas, distancia, duracion, aproximada }
+  const [mostrarRuta, setMostrarRuta] = useState(true);
+
+  // Ubicación del usuario
+  const [ubicacion, setUbicacion] = useState(null); // { lat, lng, precision }
+  const [estadoUbicacion, setEstadoUbicacion] = useState("inactiva");
+  const [solicitudCentrado, setSolicitudCentrado] = useState(0);
+
   const enviandoLog = useRef(false);
+  const idsProcesados = useRef(new Set());
+  const watchId = useRef(null);
+  const ubicacionRegistrada = useRef(false);
+  const ubicacionRef = useRef(null); // última ubicación conocida, siempre al día
+  const ultimaRuta = useRef({ idObjetivo: null, origen: null, hora: 0 });
+  const solicitudRuta = useRef(0);
 
   const enviarLotesPendientes = useCallback(async ({ incluirParciales = false, maxLotes = Infinity } = {}) => {
     if (incluirParciales) {
@@ -53,11 +125,9 @@ export default function Home() {
     enviandoLog.current = true;
 
     try {
-      let lotes = leerLotesPendientes();
       let enviados = 0;
       while (enviados < maxLotes) {
-        lotes = leerLotesPendientes();
-        const lote = lotes.find((pendiente) => pendiente.sealed);
+        const lote = leerLotesPendientes().find((pendiente) => pendiente.sealed);
         if (!lote) break;
 
         const response = await fetch("/api/log", {
@@ -70,16 +140,43 @@ export default function Home() {
           }),
           keepalive: true,
         });
-        const resultado = await response.json();
-        if (!response.ok || resultado.batchId !== lote.batchId) {
+
+        let resultado = null;
+        try {
+          resultado = await response.json();
+        } catch {
+          // respuesta sin JSON (por ejemplo un 502 con HTML)
+        }
+
+        if (!response.ok) {
+          const permanente = response.status >= 400
+            && response.status < 500
+            && response.status !== 408
+            && response.status !== 429;
+
+          if (permanente) {
+            // Un lote que el servidor nunca aceptará no debe bloquear a los demás.
+            console.error(
+              `El servidor rechazó definitivamente el lote ${lote.batchId} (${response.status}); se descartó.`,
+              resultado?.error,
+            );
+            guardarLotesPendientes(
+              leerLotesPendientes().filter((pendiente) => pendiente.batchId !== lote.batchId),
+            );
+            continue;
+          }
+
           throw new Error(
-            resultado.error || `El servidor rechazó el lote del log (${response.status}).`,
+            resultado?.error || `El servidor no pudo procesar el lote del log (${response.status}).`,
           );
         }
 
-        const lotesActualizados = leerLotesPendientes();
+        if (!resultado || resultado.batchId !== lote.batchId) {
+          throw new Error("La confirmación del servidor no coincide con el lote enviado.");
+        }
+
         guardarLotesPendientes(
-          lotesActualizados.filter((pendiente) => pendiente.batchId !== lote.batchId),
+          leerLotesPendientes().filter((pendiente) => pendiente.batchId !== lote.batchId),
         );
         enviados += 1;
       }
@@ -138,6 +235,67 @@ export default function Home() {
       console.error("No se pudo guardar el evento del log localmente:", error);
     }
   }, [enviarLotesPendientes]);
+
+  // ---------- Ubicación del usuario ----------
+
+  const detenerUbicacion = useCallback(() => {
+    if (watchId.current !== null) {
+      navigator.geolocation.clearWatch(watchId.current);
+      watchId.current = null;
+    }
+  }, []);
+
+  const iniciarUbicacion = useCallback(() => {
+    if (typeof navigator === "undefined" || !("geolocation" in navigator)) {
+      setEstadoUbicacion("no_disponible");
+      return;
+    }
+
+    detenerUbicacion();
+    setEstadoUbicacion("solicitando");
+
+    watchId.current = navigator.geolocation.watchPosition(
+      (posicion) => {
+        const nuevaUbicacion = {
+          lat: posicion.coords.latitude,
+          lng: posicion.coords.longitude,
+          precision: posicion.coords.accuracy,
+        };
+        ubicacionRef.current = nuevaUbicacion;
+        setUbicacion(nuevaUbicacion);
+        setEstadoUbicacion("activa");
+
+        // Solo se registra que se activó, nunca las coordenadas del usuario.
+        if (!ubicacionRegistrada.current) {
+          ubicacionRegistrada.current = true;
+          registrarEvento("ubicacion_activada");
+        }
+      },
+      (error) => {
+        if (error.code === error.PERMISSION_DENIED) {
+          detenerUbicacion();
+          setEstadoUbicacion("denegada");
+          registrarEvento("ubicacion_denegada");
+        } else {
+          // Señal perdida o tiempo agotado: se sigue intentando.
+          setEstadoUbicacion("error");
+        }
+      },
+      { enableHighAccuracy: true, maximumAge: 10000, timeout: 20000 },
+    );
+  }, [detenerUbicacion, registrarEvento]);
+
+  useEffect(() => detenerUbicacion, [detenerUbicacion]);
+
+  const handleBotonUbicacion = () => {
+    if (estadoUbicacion === "activa" && ubicacion) {
+      if (estaEnValdivia(ubicacion)) setSolicitudCentrado((n) => n + 1);
+      return;
+    }
+    iniciarUbicacion();
+  };
+
+  // ---------- Log y progreso ----------
 
   useEffect(() => {
     void enviarLotesPendientes({ incluirParciales: true });
@@ -202,61 +360,181 @@ export default function Home() {
   }, [preguntasRespondidas, progresoCargado, puntuacionTotal]);
 
   useEffect(() => {
-    let cancelado = false;
+    const controlador = new AbortController();
 
-    fetch("/api/puntosInteres")
-      .then((res) => res.json())
+    fetch("/api/puntosInteres", { signal: controlador.signal })
+      .then((res) => {
+        if (!res.ok) throw new Error(`Error ${res.status} al pedir los puntos.`);
+        return res.json();
+      })
       .then((data) => {
-        if (!cancelado && Array.isArray(data)) {
-          const validos = data.flatMap((punto) => {
-            const lat = Number(punto.coordX);
-            const lng = Number(punto.coordY);
+        if (!Array.isArray(data)) return;
 
-            if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
-              return [];
-            }
+        const validos = data.flatMap((punto) => {
+          const lat = Number(punto.coordX);
+          const lng = Number(punto.coordY);
 
-            return [{
-              ...punto,
-              id: punto.id,
-              nombre: punto.nombre || punto.t || "Punto de interés",
-              position: { lat, lng },
-            }];
-          });
-          setPuntos(validos);
-        }
+          if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+            return [];
+          }
+
+          return [{
+            ...punto,
+            id: punto.id,
+            nombre: punto.nombre || punto.t || "Punto de interés",
+            position: { lat, lng },
+          }];
+        });
+        setPuntos(validos);
       })
       .catch((err) => {
+        if (err.name === "AbortError") return;
         console.error("Error cargando los puntos:", err);
       });
 
-    return () => {
-      cancelado = true;
-    };
+    return () => controlador.abort();
   }, []);
 
-  // Al iniciar el juego, seleccionamos el primer punto al azar
+  // ---------- Juego ----------
+
+  // ---------- Ruta hacia el punto pendiente ----------
+
+  const puntoObjetivo = puntosDesbloqueados.find((p) => !p.respondido);
+
+  useEffect(() => {
+    if (!juegoIniciado || !ubicacion || !puntoObjetivo || !estaEnValdivia(ubicacion)) {
+      setRuta(null);
+      return;
+    }
+
+    // Se recalcula solo si cambió el destino, o si te moviste más de 40 m
+    // y pasaron al menos 10 s desde la última consulta (para no saturar el servicio).
+    const idObjetivo = String(puntoObjetivo.id);
+    const anterior = ultimaRuta.current;
+    const cambioObjetivo = anterior.idObjetivo !== idObjetivo;
+    const metrosMovidos = anterior.origen
+      ? distanciaMetros(anterior.origen, ubicacion)
+      : Infinity;
+    const msDesdeUltima = Date.now() - anterior.hora;
+
+    if (!cambioObjetivo && (metrosMovidos < 40 || msDesdeUltima < 10000)) return;
+
+    ultimaRuta.current = { idObjetivo, origen: ubicacion, hora: Date.now() };
+    const numeroSolicitud = ++solicitudRuta.current;
+    const origen = ubicacion;
+    const destino = puntoObjetivo.position;
+
+    const rectaDeRespaldo = () => ({
+      coordenadas: [
+        [origen.lat, origen.lng],
+        [destino.lat, destino.lng],
+      ],
+      distancia: distanciaMetros(origen, destino),
+      duracion: null,
+      aproximada: true,
+    });
+
+    // El prefijo routed-foot es el que da rutas peatonales en este servidor
+    const url = "https://routing.openstreetmap.de/routed-foot/route/v1/foot/"
+      + `${origen.lng},${origen.lat};${destino.lng},${destino.lat}`
+      + "?overview=full&geometries=geojson";
+
+    fetch(url)
+      .then((res) => {
+        if (!res.ok) throw new Error(`El servicio de rutas respondió ${res.status}.`);
+        return res.json();
+      })
+      .then((data) => {
+        const camino = data.routes?.[0];
+        if (data.code !== "Ok" || !camino) throw new Error("No se encontró una ruta.");
+        return {
+          coordenadas: camino.geometry.coordinates.map(([lng, lat]) => [lat, lng]),
+          distancia: camino.distance,
+          duracion: camino.duration,
+          aproximada: false,
+        };
+      })
+      .catch((error) => {
+        console.error("No se pudo calcular la ruta a pie; se usa línea recta:", error);
+        return rectaDeRespaldo();
+      })
+      .then((nueva) => {
+        // Se ignora la respuesta si ya hay una consulta más reciente
+        if (numeroSolicitud === solicitudRuta.current) setRuta(nueva);
+      });
+  }, [juegoIniciado, ubicacion, puntoObjetivo]);
+
+  // Tiempo máximo de espera de la primera señal de ubicación
+  useEffect(() => {
+    if (!esperandoPrimerPunto) return;
+    const temporizador = setTimeout(() => setEsperaAgotada(true), 15000);
+    return () => clearTimeout(temporizador);
+  }, [esperandoPrimerPunto]);
+
+  // Asigna el primer punto: el más cercano si hay ubicación; al azar si el
+  // permiso se denegó, el dispositivo no la soporta o se agotó la espera.
+  useEffect(() => {
+    if (!esperandoPrimerPunto) return;
+
+    const sinUbicacionPosible = estadoUbicacion === "denegada" || estadoUbicacion === "no_disponible";
+    if (!ubicacion && !sinUbicacionPosible && !esperaAgotada) return;
+
+    if (puntosDisponibles.length > 0) {
+      const indice = elegirIndiceMasCercano(puntosDisponibles, ubicacionRef.current);
+      const primerPunto = puntosDisponibles[indice];
+
+      setPuntosDesbloqueados((prev) => [...prev, primerPunto]);
+      setPuntosDisponibles(
+        puntosDisponibles.filter((p) => String(p.id) !== String(primerPunto.id)),
+      );
+      registrarEvento("primer_punto_asignado", {
+        puntoId: primerPunto.id,
+        porCercania: Boolean(ubicacionRef.current),
+      });
+    }
+
+    setEsperandoPrimerPunto(false);
+  }, [
+    esperandoPrimerPunto,
+    esperaAgotada,
+    ubicacion,
+    estadoUbicacion,
+    puntosDisponibles,
+    registrarEvento,
+  ]);
+
   const handleIniciarJuego = (nuevaPartida = false) => {
     if (puntos.length === 0 || !progresoCargado) return;
 
     const preguntasPrevias = nuevaPartida ? [] : preguntasRespondidas;
     const idsRespondidas = new Set(preguntasPrevias);
+    idsProcesados.current = new Set(preguntasPrevias);
+
     const respondidos = puntos
       .filter((punto) => idsRespondidas.has(String(punto.id)))
       .map((punto) => ({ ...punto, respondido: true }));
     const disponibles = puntos.filter((punto) => !idsRespondidas.has(String(punto.id)));
     const desbloqueados = [...respondidos];
 
-    if (disponibles.length > 0) {
-      const indiceAleatorio = Math.floor(Math.random() * disponibles.length);
-      const primerPunto = disponibles[indiceAleatorio];
-      desbloqueados.push(primerPunto);
-      disponibles.splice(indiceAleatorio, 1);
+    // Si todavía no hay ubicación, el primer punto se asigna cuando llegue
+    // la primera señal (ver el efecto de arriba).
+    const debeEsperar = disponibles.length > 0 && !ubicacionRef.current;
+
+    if (disponibles.length > 0 && !debeEsperar) {
+      const indice = elegirIndiceMasCercano(disponibles, ubicacionRef.current);
+      desbloqueados.push(disponibles[indice]);
+      disponibles.splice(indice, 1);
     }
 
+    setEsperaAgotada(false);
+    setEsperandoPrimerPunto(debeEsperar);
     setPuntosDesbloqueados(desbloqueados);
     setPuntosDisponibles(disponibles);
+    setTourCompletado(disponibles.length === 0 && desbloqueados.every((p) => p.respondido));
     setJuegoIniciado(true);
+
+    // Se pide al pulsar el botón (gesto del usuario), que es cuando los navegadores lo permiten bien.
+    iniciarUbicacion();
 
     registrarEvento(nuevaPartida ? "nueva_partida_iniciada" : "juego_iniciado", {
       puntoId: desbloqueados.find((punto) => !punto.respondido)?.id ?? null,
@@ -274,68 +552,186 @@ export default function Home() {
       return;
     }
 
-  setPreguntasRespondidas([]);
-  setPuntuacionTotal(0);
-  handleIniciarJuego(true);
+    setPreguntasRespondidas([]);
+    setPuntuacionTotal(0);
+    handleIniciarJuego(true);
   };
 
-// Función para manejar cuando se responde correctamente
   const desbloquearSiguientePunto = (puntoId, puntajeGanado = 10) => {
-    // Forzamos a que sea un número para evitar concatenaciones de texto
+    const id = String(puntoId);
+
+    // Evita sumar dos veces el mismo punto (doble disparo o punto ya respondido)
+    if (idsProcesados.current.has(id)) return;
+    idsProcesados.current.add(id);
+
     const puntosNum = Number(puntajeGanado) || 10;
 
     setPuntuacionTotal((prev) => Number(prev) + puntosNum);
-    setPreguntasRespondidas((prev) => (
-      prev.includes(String(puntoId)) ? prev : [...prev, String(puntoId)]
-    ));
+    setPreguntasRespondidas((prev) => (prev.includes(id) ? prev : [...prev, id]));
     registrarEvento("respuesta_correcta", { puntoId, puntosGanados: puntosNum });
 
-    // Marcamos el punto actual como respondido
     setPuntosDesbloqueados((prev) =>
-      prev.map((p) => (p.id === puntoId ? { ...p, respondido: true } : p))
+      prev.map((p) => (String(p.id) === id ? { ...p, respondido: true } : p)),
     );
 
     if (puntosDisponibles.length > 0) {
-      const indiceAleatorio = Math.floor(Math.random() * puntosDisponibles.length);
-      const siguientePunto = puntosDisponibles[indiceAleatorio];
-      const nuevosRestantes = puntosDisponibles.filter((p) => p.id !== siguientePunto.id);
+      const indice = elegirIndiceMasCercano(puntosDisponibles, ubicacionRef.current);
+      const siguientePunto = puntosDisponibles[indice];
 
       setPuntosDesbloqueados((prev) => [...prev, siguientePunto]);
-      setPuntosDisponibles(nuevosRestantes);
+      setPuntosDisponibles(
+        puntosDisponibles.filter((p) => String(p.id) !== String(siguientePunto.id)),
+      );
     } else {
-      alert("¡Felicidades! Has completado y desbloqueado todos los puntos del tour.");
+      setTourCompletado(true);
     }
   };
 
   const hayPartidaGuardada = preguntasRespondidas.length > 0 || puntuacionTotal > 0;
 
+  const fueraDeValdivia = estadoUbicacion === "activa" && ubicacion && !estaEnValdivia(ubicacion);
+
+  const textoUbicacion = {
+    solicitando: "Buscando tu ubicación…",
+    activa: fueraDeValdivia ? "Estás fuera de la zona del tour" : "",
+    denegada: "Ubicación bloqueada. Actívala en los permisos del navegador.",
+    no_disponible: "Tu dispositivo no permite usar la ubicación.",
+    error: "No se pudo obtener tu ubicación. Reintentando…",
+    inactiva: "",
+  }[estadoUbicacion];
+
+  const etiquetaBoton = estadoUbicacion === "activa" ? "Centrar en mi ubicación" : "Activar mi ubicación";
+
   return (
     <main className={styles.page}>
       <div className={styles.mapBackground} aria-hidden={!juegoIniciado}>
-        <Map
+        <MapaDinamico
           marcadores={juegoIniciado ? puntosDesbloqueados : []}
           zoomHabilitado={juegoIniciado}
+          ubicacionUsuario={juegoIniciado ? ubicacion : null}
+          solicitudCentrado={solicitudCentrado}
+          ruta={mostrarRuta && ruta ? ruta.coordenadas : null}
+          rutaAproximada={ruta?.aproximada ?? false}
           onEvento={registrarEvento}
-          onRespuestaCorrecta={desbloquearSiguientePunto} // Conectamos la función para que el mapa la llame al acertar
+          onRespuestaCorrecta={desbloquearSiguientePunto}
         />
       </div>
 
-      {/* Panel superior con puntaje y progreso */}
       {juegoIniciado && (
         <div style={{
-          position: 'absolute',
-          top: '20px',
-          right: '20px',
+          position: "absolute",
+          top: "20px",
+          right: "20px",
           zIndex: 1000,
-          background: 'white',
-          padding: '10px 15px',
-          borderRadius: '8px',
-          boxShadow: '0 2px 10px rgba(0,0,0,0.1)',
-          fontWeight: 'bold',
-          fontFamily: 'sans-serif',
-          fontSize: '14px'
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "flex-end",
+          gap: "8px",
+          maxWidth: "260px",
+          fontFamily: "sans-serif",
+          fontSize: "14px",
         }}>
-          Puntaje: {puntuacionTotal} | Descubiertos: {puntosDesbloqueados.length} / {puntos.length}
+          <div style={{
+            background: "white",
+            padding: "10px 15px",
+            borderRadius: "8px",
+            boxShadow: "0 2px 10px rgba(0,0,0,0.1)",
+            fontWeight: "bold",
+          }}>
+            Puntaje: {puntuacionTotal} | Descubiertos: {puntosDesbloqueados.length} / {puntos.length}
+          </div>
+
+          <button
+            type="button"
+            onClick={handleBotonUbicacion}
+            disabled={estadoUbicacion === "solicitando" || estadoUbicacion === "no_disponible"}
+            style={{
+              background: "#1a73e8",
+              color: "white",
+              border: "none",
+              borderRadius: "8px",
+              padding: "10px 15px",
+              fontWeight: "bold",
+              cursor: "pointer",
+              boxShadow: "0 2px 10px rgba(0,0,0,0.15)",
+              opacity: estadoUbicacion === "solicitando" || estadoUbicacion === "no_disponible" ? 0.6 : 1,
+            }}
+          >
+            {etiquetaBoton}
+          </button>
+
+          {textoUbicacion && (
+            <div role="status" style={{
+              background: "white",
+              padding: "6px 10px",
+              borderRadius: "8px",
+              boxShadow: "0 2px 10px rgba(0,0,0,0.1)",
+              fontSize: "12px",
+              textAlign: "right",
+            }}>
+              {textoUbicacion}
+            </div>
+          )}
+
+          {ruta && (
+            <div style={{
+              background: "white",
+              padding: "6px 10px",
+              borderRadius: "8px",
+              boxShadow: "0 2px 10px rgba(0,0,0,0.1)",
+              fontSize: "12px",
+              textAlign: "right",
+            }}>
+              <div role="status">
+                {ruta.aproximada ? "En línea recta: " : "A pie: "}
+                <strong>{formatearDistancia(ruta.distancia)}</strong>
+                {ruta.duracion ? ` · ${Math.max(1, Math.round(ruta.duracion / 60))} min` : ""}
+              </div>
+              <button
+                type="button"
+                onClick={() => setMostrarRuta((visible) => !visible)}
+                style={{
+                  marginTop: "4px",
+                  background: "none",
+                  border: "none",
+                  color: "#1a73e8",
+                  cursor: "pointer",
+                  padding: 0,
+                  fontSize: "12px",
+                  textDecoration: "underline",
+                }}
+              >
+                {mostrarRuta ? "Ocultar ruta" : "Mostrar ruta"}
+              </button>
+            </div>
+          )}
+
+          {esperandoPrimerPunto && (
+            <div role="status" style={{
+              background: "white",
+              padding: "6px 10px",
+              borderRadius: "8px",
+              boxShadow: "0 2px 10px rgba(0,0,0,0.1)",
+              fontSize: "12px",
+              textAlign: "right",
+            }}>
+              Buscando el punto más cercano a ti…
+            </div>
+          )}
+
+          {tourCompletado && (
+            <div role="status" style={{
+              background: "#e6f4ea",
+              color: "#137333",
+              padding: "10px 15px",
+              borderRadius: "8px",
+              boxShadow: "0 2px 10px rgba(0,0,0,0.1)",
+              fontWeight: "bold",
+              textAlign: "right",
+            }}>
+              ¡Felicidades! Completaste todos los puntos del tour.
+            </div>
+          )}
         </div>
       )}
 
@@ -349,24 +745,24 @@ export default function Home() {
               historias que hacen de Valdivia un lugar único.
             </p>
             <div className={styles.actions}>
-            <button
-              className={styles.startButton}
-              onClick={() => handleIniciarJuego()}
-              disabled={puntos.length === 0 || !progresoCargado}
-            >
-              {hayPartidaGuardada ? "Continuar partida" : "Iniciar juego"}
-              <span aria-hidden="true">→</span>
-            </button>
-            {hayPartidaGuardada && (
               <button
-              className={`${styles.startButton} ${styles.newGameButton}`}
-              onClick={handleNuevaPartida}
-              disabled={puntos.length === 0 || !progresoCargado}
+                className={styles.startButton}
+                onClick={() => handleIniciarJuego()}
+                disabled={puntos.length === 0 || !progresoCargado}
               >
-                Nueva partida
-                <span aria-hidden="true">↻</span>
+                {hayPartidaGuardada ? "Continuar partida" : "Iniciar juego"}
+                <span aria-hidden="true">→</span>
               </button>
-            )}
+              {hayPartidaGuardada && (
+                <button
+                  className={`${styles.startButton} ${styles.newGameButton}`}
+                  onClick={handleNuevaPartida}
+                  disabled={puntos.length === 0 || !progresoCargado}
+                >
+                  Nueva partida
+                  <span aria-hidden="true">↻</span>
+                </button>
+              )}
             </div>
           </div>
         </section>
