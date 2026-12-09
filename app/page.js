@@ -4,7 +4,7 @@ import dynamic from "next/dynamic";
 import { useCallback, useEffect, useRef, useState } from "react";
 import styles from "./page.module.css";
 
-// Renombrado para no pisar el Map global de JavaScript
+
 const MapaDinamico = dynamic(() => import("./componentes/Mapa"), {
   ssr: false,
 });
@@ -116,7 +116,7 @@ export default function Home() {
   const [mostrarRuta, setMostrarRuta] = useState(true);
 
   // Ubicación del usuario
-  const [ubicacion, setUbicacion] = useState(null); // { lat, lng, precision }
+  const [ubicacion, setUbicacion] = useState(null); 
   const [estadoUbicacion, setEstadoUbicacion] = useState("inactiva");
   const [solicitudCentrado, setSolicitudCentrado] = useState(0);
 
