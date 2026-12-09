@@ -3,7 +3,7 @@
 import { MapContainer, TileLayer, Marker, Popup, Circle, Polyline, useMap } from "react-leaflet";
 import { useEffect, useMemo, useRef, useState } from "react";
 import "leaflet/dist/leaflet.css";
-import L from "leaflet";
+import L, { Map, map } from "leaflet";
 
 delete L.Icon.Default.prototype._getIconUrl;
 L.Icon.Default.mergeOptions({
@@ -179,6 +179,34 @@ function CentrarEnUsuario({ ubicacion, solicitud }) {
   return null;
 }
 
+function ZoomAlNuevoPunto({ marcadores }) {
+  const map = useMap();
+  const puntosAnteriores = useRef(new Set());
+  useEffect(() => {
+    const puntosActuales = new Set(
+      marcadores.map((punto) => punto.id)
+    );
+    const puntoNuevo = marcadores.find(
+      (punto) => !puntosAnteriores.current.has(punto.id)
+    );
+    puntosAnteriores.current = puntosActuales;
+    if (puntoNuevo && dentroDeLimites(puntoNuevo.position)) {
+      map.flyTo(
+        [
+          puntoNuevo.position.lat,
+          puntoNuevo.position.lng
+        ],
+        17,
+        {
+          animate: true,
+          duration: 1.5
+        }
+      );
+    }
+  }, [marcadores, map]);
+  return null;
+}
+
 // Las opciones se mezclan una sola vez por punto, no en cada render
 function OpcionesRespuesta({ punto, onElegir }) {
   const opciones = useMemo(
@@ -248,6 +276,7 @@ export default function Mapa({
         setTimeout(() => {
           onRespuestaCorrecta(punto.id, punto.puntaje || 10);
         }, 1000),
+
       );
     } else {
       setEstadosPuntos((prev) => ({ ...prev, [punto.id]: "incorrecto" }));
@@ -275,6 +304,7 @@ export default function Mapa({
       <RegistrarInteracciones onEvento={onEvento} />
       <AutoPanPopup />
       <CentrarEnUsuario ubicacion={ubicacionUsuario} solicitud={solicitudCentrado} />
+      <ZoomAlNuevoPunto marcadores={marcadores} />
       <TileLayer
         attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> | Rutas: <a href="https://routing.openstreetmap.de/about.html">OSRM / FOSSGIS</a>'
         url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
@@ -323,6 +353,7 @@ export default function Mapa({
           const feedback = mensajesFeedback[punto.id];
           const estado = estadosPuntos[punto.id];
           const yaRespondido = punto.respondido || estado === "correcto";
+          
 
           let iconoActual = ICONO_PREGUNTA;
           if (yaRespondido) {

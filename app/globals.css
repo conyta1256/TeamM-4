@@ -53,11 +53,14 @@ body {
 }
 .question-marker.correcto::before,
 .question-marker.correcto::after {
-  background: #4fcc4f;
+  transition: background-color 2s ease;
+  background-color: #4fcc4f;
 }
 .question-marker.incorrecto::before,
 .question-marker.incorrecto::after {
-  background: #cc3b3b;
+  transition: background-color 2s ease;
+  background-color: #cc3b3b;
+
 }
 
 .leaflet-popup-content {

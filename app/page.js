@@ -62,6 +62,24 @@ function formatearDistancia(metros) {
   return metros < 1000 ? `${Math.round(metros)} m` : `${(metros / 1000).toFixed(1)} km`;
 }
 
+function generarUuid() {
+  const cryptoApi = window.crypto;
+  if (typeof cryptoApi.randomUUID === "function") return cryptoApi.randomUUID();
+
+  const bytes = cryptoApi.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hexadecimal = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+
+  return [
+    hexadecimal.slice(0, 8),
+    hexadecimal.slice(8, 12),
+    hexadecimal.slice(12, 16),
+    hexadecimal.slice(16, 20),
+    hexadecimal.slice(20),
+  ].join("-");
+}
+
 function leerLotesPendientes() {
   const contenido = window.localStorage.getItem(CLAVE_LOG_PENDIENTE);
   if (!contenido) return [];
@@ -195,7 +213,7 @@ export default function Home() {
     try {
       sessionId = window.sessionStorage.getItem("tour-valdivia-session");
       if (!sessionId) {
-        sessionId = window.crypto.randomUUID();
+        sessionId = generarUuid();
         window.sessionStorage.setItem("tour-valdivia-session", sessionId);
       }
     } catch (error) {
@@ -213,7 +231,7 @@ export default function Home() {
 
       if (!lote) {
         lote = {
-          batchId: window.crypto.randomUUID(),
+          batchId: generarUuid(),
           sessionId,
           events: [],
           sealed: false,
@@ -222,7 +240,7 @@ export default function Home() {
       }
 
       lote.events.push({
-        id: window.crypto.randomUUID(),
+        id: generarUuid(),
         action,
         details,
         occurredAt: new Date().toISOString(),
