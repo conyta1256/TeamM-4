@@ -738,6 +738,7 @@ export default function Home() {
           )}
 
           {tourCompletado && (
+            <>
             <div role="status" style={{
               background: "#e6f4ea",
               color: "#137333",
@@ -748,7 +749,16 @@ export default function Home() {
               textAlign: "right",
             }}>
               ¡Felicidades! Completaste todos los puntos del tour.
-            </div>
+              </div>
+              <button
+                  className={`${styles.startButton} ${styles.newGameButton}`}
+                  onClick={handleNuevaPartida}
+                  disabled={puntos.length === 0 || !progresoCargado}
+                  >
+                    nueva partida
+                    <span aria-hidden="true">↻</span>
+                  </button>
+                  </>
           )}
         </div>
       )}
