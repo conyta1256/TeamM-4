@@ -377,7 +377,9 @@ export default function Mapa({
                 }),
               }}
             >
-              <Popup autoPan={true} autoPanPadding={[50, 50]} maxHeight={260} maxWidth={280}>
+              <Popup autoPan={true} autoPanPadding={[50, 50]}>
+                <div style={{ maxHeight: "45vh", overflowY: "auto", touchAction: "pan-y", WebkitOverflowScrolling: "touch", paddingRight: "6px" }}>
+
                 <strong>{punto.nombre}</strong>
                 {punto.fecha && <p><strong>Fecha:</strong> {punto.fecha}</p>}
                 {punto.info && <p>{punto.info}</p>}
@@ -407,6 +409,7 @@ export default function Mapa({
                 {punto.puntaje != null && (
                   <p style={{ marginTop: "8px" }}><strong>Puntaje:</strong> {punto.puntaje}</p>
                 )}
+                </div>
               </Popup>
             </Marker>
           );
