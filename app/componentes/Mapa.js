@@ -1,7 +1,7 @@
 "use client";
 
 import { MapContainer, TileLayer, Marker, Popup, Circle, Polyline, useMap } from "react-leaflet";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import "leaflet/dist/leaflet.css";
 import L from "leaflet";
 
@@ -263,6 +263,69 @@ function OpcionesRespuesta({ punto, onElegir }) {
   );
 }
 
+const PADDING_AUTOPAN = [50, 50];
+
+// Cada marcador está memorizado: si solo cambia la ubicación del usuario (GPS)
+// o la ruta, su popup NO se vuelve a dibujar y el scroll del texto no se reinicia.
+const MarcadorPunto = memo(function MarcadorPunto({ punto, estado, feedback, onElegir, onEvento }) {
+  const yaRespondido = punto.respondido || estado === "correcto";
+
+  let iconoActual = ICONO_PREGUNTA;
+  if (yaRespondido) {
+    iconoActual = ICONO_CORRECTO;
+  } else if (estado === "incorrecto") {
+    iconoActual = ICONO_INCORRECTO;
+  }
+
+  return (
+    <Marker
+      position={punto.position}
+      icon={iconoActual}
+      title={punto.nombre}
+      eventHandlers={{
+        click: () => onEvento("marcador_seleccionado", {
+          puntoId: punto.id,
+          nombre: punto.nombre,
+          lat: punto.position.lat,
+          lng: punto.position.lng,
+        }),
+      }}
+    >
+      <Popup autoPan={true} autoPanPadding={PADDING_AUTOPAN} maxWidth={280}>
+        <strong>{punto.nombre}</strong>
+        {punto.fecha && <p><strong>Fecha:</strong> {punto.fecha}</p>}
+        {punto.info && <p>{punto.info}</p>}
+        {punto.pregunta && <p><strong>Pregunta:</strong> {punto.pregunta}</p>}
+
+        {!yaRespondido && (
+          <OpcionesRespuesta punto={punto} onElegir={onElegir} />
+        )}
+
+        {feedback && (
+          <p style={{
+            marginTop: "8px",
+            fontWeight: "bold",
+            color: feedback.esError ? "red" : "green",
+            fontSize: "13px",
+          }}>
+            {feedback.texto}
+          </p>
+        )}
+
+        {yaRespondido && (
+          <p style={{ color: "green", fontWeight: "bold", marginTop: "8px" }}>
+            ¡Pregunta respondida con éxito!
+          </p>
+        )}
+
+        {punto.puntaje != null && (
+          <p style={{ marginTop: "8px" }}><strong>Puntaje:</strong> {punto.puntaje}</p>
+        )}
+      </Popup>
+    </Marker>
+  );
+});
+
 export default function Mapa({
   marcadores = [],
   zoomHabilitado = false,
@@ -311,6 +374,16 @@ export default function Mapa({
   };
 
   const mostrarUsuario = ubicacionUsuario && dentroDeLimites(ubicacionUsuario);
+
+  // Función estable: así los marcadores memorizados no se redibujan en cada render
+  const manejarRespuestaRef = useRef(manejarRespuesta);
+  useEffect(() => {
+    manejarRespuestaRef.current = manejarRespuesta;
+  });
+  const elegirRespuesta = useCallback(
+    (punto, opcion) => manejarRespuestaRef.current(punto, opcion),
+    [],
+  );
 
   return (
     <MapContainer
@@ -373,67 +446,16 @@ export default function Mapa({
 
       {marcadores
         .filter(({ position }) => dentroDeLimites(position))
-        .map((punto) => {
-          const feedback = mensajesFeedback[punto.id];
-          const estado = estadosPuntos[punto.id];
-          const yaRespondido = punto.respondido || estado === "correcto";
-
-          let iconoActual = ICONO_PREGUNTA;
-          if (yaRespondido) {
-            iconoActual = ICONO_CORRECTO;
-          } else if (estado === "incorrecto") {
-            iconoActual = ICONO_INCORRECTO;
-          }
-
-          return (
-            <Marker
-              key={punto.id}
-              position={punto.position}
-              icon={iconoActual}
-              title={punto.nombre}
-              eventHandlers={{
-                click: () => onEvento("marcador_seleccionado", {
-                  puntoId: punto.id,
-                  nombre: punto.nombre,
-                  lat: punto.position.lat,
-                  lng: punto.position.lng,
-                }),
-              }}
-            >
-              <Popup autoPan={true} autoPanPadding={[50, 50]} maxWidth={280}>
-                <strong>{punto.nombre}</strong>
-                {punto.fecha && <p><strong>Fecha:</strong> {punto.fecha}</p>}
-                {punto.info && <p>{punto.info}</p>}
-                {punto.pregunta && <p><strong>Pregunta:</strong> {punto.pregunta}</p>}
-
-                {!yaRespondido && (
-                  <OpcionesRespuesta punto={punto} onElegir={manejarRespuesta} />
-                )}
-
-                {feedback && (
-                  <p style={{
-                    marginTop: "8px",
-                    fontWeight: "bold",
-                    color: feedback.esError ? "red" : "green",
-                    fontSize: "13px",
-                  }}>
-                    {feedback.texto}
-                  </p>
-                )}
-
-                {yaRespondido && (
-                  <p style={{ color: "green", fontWeight: "bold", marginTop: "8px" }}>
-                    ¡Pregunta respondida con éxito!
-                  </p>
-                )}
-
-                {punto.puntaje != null && (
-                  <p style={{ marginTop: "8px" }}><strong>Puntaje:</strong> {punto.puntaje}</p>
-                )}
-              </Popup>
-            </Marker>
-          );
-        })}
+        .map((punto) => (
+          <MarcadorPunto
+            key={punto.id}
+            punto={punto}
+            estado={estadosPuntos[punto.id]}
+            feedback={mensajesFeedback[punto.id]}
+            onElegir={elegirRespuesta}
+            onEvento={onEvento}
+          />
+        ))}
     </MapContainer>
   );
 }
