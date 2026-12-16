@@ -110,8 +110,144 @@
   line-height: 1;
 }
 
+.victoryOverlay {
+  position: fixed;
+  z-index: 2000;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  padding:
+    max(20px, env(safe-area-inset-top))
+    max(20px, env(safe-area-inset-right))
+    max(20px, env(safe-area-inset-bottom))
+    max(20px, env(safe-area-inset-left));
+  background:
+    radial-gradient(circle at 50% 35%, rgb(36 112 91 / 22%), transparent 48%),
+    rgb(10 30 27 / 76%);
+  backdrop-filter: blur(7px);
+}
+
+.confetti {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.confettiPiece {
+  position: absolute;
+  top: -20px;
+  left: var(--confetti-left);
+  width: var(--confetti-width);
+  height: var(--confetti-height);
+  border-radius: var(--confetti-radius);
+  background: var(--confetti-color);
+  animation: confetti-fall var(--confetti-duration) linear var(--confetti-delay) infinite;
+  opacity: 0.9;
+}
+
+@keyframes confetti-fall {
+  from {
+    transform: translate3d(0, -5vh, 0) rotate(0deg);
+  }
+
+  to {
+    transform: translate3d(var(--confetti-drift), 110vh, 0) rotate(var(--confetti-rotation));
+  }
+}
+
+.victoryCard {
+  position: relative;
+  z-index: 1;
+  width: min(100%, 520px);
+  padding: clamp(28px, 7vw, 56px);
+  border: 1px solid rgb(255 255 255 / 70%);
+  border-radius: 28px;
+  background: #fff;
+  box-shadow: 0 24px 80px rgb(0 0 0 / 28%);
+  text-align: center;
+  animation: victory-appear 420ms ease-out both;
+}
+
+@keyframes victory-appear {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.96);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.trophy {
+  display: grid;
+  width: 68px;
+  height: 68px;
+  place-items: center;
+  margin: 0 auto 20px;
+  border-radius: 50%;
+  background: #fff3cf;
+  color: #b47b00;
+  font-size: 2.4rem;
+  line-height: 1;
+}
+
+.victoryCard .eyebrow {
+  margin-bottom: 10px;
+}
+
+.victoryTitle {
+  margin: 0;
+  color: #173c32;
+  font-size: clamp(2rem, 8vw, 3rem);
+  font-weight: 750;
+  letter-spacing: -0.05em;
+  line-height: 1.05;
+  text-wrap: balance;
+}
+
+.victoryDescription {
+  margin: 16px 0 24px;
+  color: #53645e;
+  font-size: 1rem;
+  line-height: 1.6;
+}
+
+.finalScore {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  margin: 0 auto 26px;
+  color: #53645e;
+  font-size: 0.9rem;
+}
+
+.finalScore strong {
+  color: #176b52;
+  font-size: clamp(3rem, 12vw, 4.5rem);
+  letter-spacing: -0.06em;
+  line-height: 1;
+}
+
+.victoryButton {
+  min-height: 56px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .startButton {
     transition: none;
+  }
+
+  .confettiPiece {
+    display: none;
+    animation: none;
+  }
+
+  .victoryCard {
+    animation: none;
   }
 }

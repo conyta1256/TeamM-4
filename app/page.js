@@ -12,6 +12,7 @@ const MapaDinamico = dynamic(() => import("./componentes/Mapa"), {
 const CLAVE_PROGRESO = "tour-valdivia-progreso";
 const CLAVE_LOG_PENDIENTE = "tour-valdivia-log-pendiente-v1";
 const TAMANO_LOTE_LOG = 20;
+const COLORES_CONFETI = ["#176b52", "#f4b942", "#ef6f6c", "#4385e8", "#a66bd4"];
 
 // Debe coincidir con VALDIVIA_BOUNDS de Mapa.js
 const LIMITES_VALDIVIA = [
@@ -635,7 +636,7 @@ export default function Home() {
         />
       </div>
 
-      {juegoIniciado && (
+      {juegoIniciado && !tourCompletado && (
         <div style={{
           position: "absolute",
           top: "20px",
@@ -737,30 +738,61 @@ export default function Home() {
             </div>
           )}
 
-          {tourCompletado && (
-            <>
-            <div role="status" style={{
-              background: "#e6f4ea",
-              color: "#137333",
-              padding: "10px 15px",
-              borderRadius: "8px",
-              boxShadow: "0 2px 10px rgba(0,0,0,0.1)",
-              fontWeight: "bold",
-              textAlign: "right",
-            }}>
-              ¡Felicidades! Completaste todos los puntos del tour.
-              </div>
-              <button
-                  className={`${styles.startButton} ${styles.newGameButton}`}
-                  onClick={handleNuevaPartida}
-                  disabled={puntos.length === 0 || !progresoCargado}
-                  >
-                    nueva partida
-                    <span aria-hidden="true">↻</span>
-                  </button>
-                  </>
-          )}
         </div>
+      )}
+
+      {tourCompletado && (
+        <section
+          className={styles.victoryOverlay}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="victory-title"
+        >
+          <div className={styles.confetti} aria-hidden="true">
+            {Array.from({ length: 48 }, (_, index) => (
+              <span
+                className={styles.confettiPiece}
+                key={index}
+                style={{
+                  "--confetti-left": `${(index * 37) % 100}%`,
+                  "--confetti-delay": `${-((index * 13) % 45) / 10}s`,
+                  "--confetti-drift": `${((index * 19) % 180) - 90}px`,
+                  "--confetti-rotation": `${(index * 47) % 360}deg`,
+                  "--confetti-duration": `${3 + (index % 5) * 0.45}s`,
+                  "--confetti-color": COLORES_CONFETI[index % COLORES_CONFETI.length],
+                  "--confetti-width": `${7 + (index % 4) * 2}px`,
+                  "--confetti-height": `${10 + (index % 3) * 3}px`,
+                  "--confetti-radius": index % 3 === 0 ? "50%" : "2px",
+                }}
+              />
+            ))}
+          </div>
+
+          <div className={styles.victoryCard}>
+            <div className={styles.trophy} aria-hidden="true">★</div>
+            <p className={styles.eyebrow}>¡Misión cumplida!</p>
+            <h1 className={styles.victoryTitle} id="victory-title">
+              ¡Completaste el tour!
+            </h1>
+            <p className={styles.victoryDescription}>
+              Descubriste todos los puntos de interés de Valdivia.
+            </p>
+            <div className={styles.finalScore}>
+              <span>Puntaje conseguido</span>
+              <strong>{puntuacionTotal}</strong>
+              <span>puntos</span>
+            </div>
+            <button
+              className={`${styles.startButton} ${styles.victoryButton}`}
+              onClick={handleNuevaPartida}
+              disabled={puntos.length === 0 || !progresoCargado}
+              autoFocus
+            >
+              Iniciar una nueva partida
+              <span aria-hidden="true">↻</span>
+            </button>
+          </div>
+        </section>
       )}
 
       {!juegoIniciado && (
