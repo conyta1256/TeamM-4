@@ -115,6 +115,7 @@ export default function Home() {
   const [esperaAgotada, setEsperaAgotada] = useState(false);
   const [ruta, setRuta] = useState(null); // { coordenadas, distancia, duracion, aproximada }
   const [mostrarRuta, setMostrarRuta] = useState(true);
+  const [numeroPartida, setNumeroPartida] = useState(0);
 
   // Ubicación del usuario
   const [ubicacion, setUbicacion] = useState(null); 
@@ -525,6 +526,9 @@ export default function Home() {
   const handleIniciarJuego = (nuevaPartida = false) => {
     if (puntos.length === 0 || !progresoCargado) return;
 
+    if(nuevaPartida) {
+      setNumeroPartida((n) => n + 1);
+    }
     const preguntasPrevias = nuevaPartida ? [] : preguntasRespondidas;
     const idsRespondidas = new Set(preguntasPrevias);
     idsProcesados.current = new Set(preguntasPrevias);
@@ -594,7 +598,8 @@ export default function Home() {
     );
 
     if (puntosDisponibles.length > 0) {
-      const indice = elegirIndiceMasCercano(puntosDisponibles, ubicacionRef.current);
+      const puntoRespondido = puntosDesbloqueados.find((p) => String(p.id) === id);
+      const indice = elegirIndiceMasCercano(puntosDisponibles, puntoRespondido.position);
       const siguientePunto = puntosDisponibles[indice];
 
       setPuntosDesbloqueados((prev) => [...prev, siguientePunto]);
@@ -625,6 +630,7 @@ export default function Home() {
     <main className={styles.page}>
       <div className={styles.mapBackground} aria-hidden={!juegoIniciado}>
         <MapaDinamico
+          key = {numeroPartida}
           marcadores={juegoIniciado ? puntosDesbloqueados : []}
           zoomHabilitado={juegoIniciado}
           ubicacionUsuario={juegoIniciado ? ubicacion : null}
