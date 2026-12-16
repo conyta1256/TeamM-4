@@ -240,6 +240,41 @@ function OpcionesRespuesta({ punto, onElegir }) {
   );
 }
 
+function PopupConScroll({ children }) {
+  const ref = useRef(null);
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+
+    L.DomEvent.disableClickPropagation(el);
+    L.DomEvent.disableScrollPropagation(el);
+
+    // Que el mapa no reciba los toques hechos dentro del popup
+    const detener = (e) => e.stopPropagation();
+    const eventos = ["touchstart", "touchmove", "pointerdown", "pointermove"];
+    eventos.forEach((ev) => el.addEventListener(ev, detener, { passive: true }));
+
+    return () => eventos.forEach((ev) => el.removeEventListener(ev, detener));
+  }, []);
+
+  return (
+    <div
+      ref={ref}
+      style={{
+        maxHeight: "40vh",
+        overflowY: "auto",
+        touchAction: "pan-y",
+        overscrollBehavior: "contain",
+        WebkitOverflowScrolling: "touch",
+        paddingRight: "6px",
+      }}
+    >
+      {children}
+    </div>
+  );
+}
+
 export default function Mapa({
   marcadores = [],
   zoomHabilitado = false,
@@ -378,9 +413,7 @@ export default function Mapa({
               }}
             >
               <Popup autoPan={true} autoPanPadding={[50, 50]}>
-                <div style={{ maxHeight: "45vh", overflowY: "auto", touchAction: "pan-y", WebkitOverflowScrolling: "touch", paddingRight: "6px" }}>
-
-                <strong>{punto.nombre}</strong>
+                <PopupConScroll>
                 {punto.fecha && <p><strong>Fecha:</strong> {punto.fecha}</p>}
                 {punto.info && <p>{punto.info}</p>}
                 {punto.pregunta && <p><strong>Pregunta:</strong> {punto.pregunta}</p>}
@@ -409,7 +442,7 @@ export default function Mapa({
                 {punto.puntaje != null && (
                   <p style={{ marginTop: "8px" }}><strong>Puntaje:</strong> {punto.puntaje}</p>
                 )}
-                </div>
+                </PopupConScroll>
               </Popup>
             </Marker>
           );
