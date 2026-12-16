@@ -377,7 +377,7 @@ export default function Mapa({
                 }),
               }}
             >
-              <Popup autoPan={true} autoPanPadding={[50, 50]}>
+              <Popup autoPan={true} autoPanPadding={[50, 50]} maxHeight={260} maxWidth={280}>
                 <strong>{punto.nombre}</strong>
                 {punto.fecha && <p><strong>Fecha:</strong> {punto.fecha}</p>}
                 {punto.info && <p>{punto.info}</p>}

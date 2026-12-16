@@ -64,7 +64,7 @@ body {
 }
 
 .leaflet-popup-content {
-  max-height: 280px !important;
-  overflow-y: auto !important;
-  padding-right: 8px !important;
+  touch-action: pan-y;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
 }
