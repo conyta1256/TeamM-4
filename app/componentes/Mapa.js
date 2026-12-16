@@ -240,17 +240,10 @@ function OpcionesRespuesta({ punto, onElegir }) {
   );
 }
 
-function PopupConScroll({ children }) {
+function ScrollEnPopups() {
   const map = useMap();
-  const ref = useRef(null);
 
   useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-
-    L.DomEvent.disableClickPropagation(el);
-    L.DomEvent.disableScrollPropagation(el);
-
     const bloquearMapa = () => {
       map.dragging.disable();
       map.touchZoom.disable();
@@ -260,39 +253,30 @@ function PopupConScroll({ children }) {
       map.touchZoom.enable();
     };
 
-    el.addEventListener("pointerdown", bloquearMapa);
-    el.addEventListener("touchstart", bloquearMapa, { passive: true });
-    window.addEventListener("pointerup", liberarMapa);
-    window.addEventListener("pointercancel", liberarMapa);
+    const alAbrir = (e) => {
+      const contenido = e.popup.getElement()?.querySelector(".leaflet-popup-content");
+      if (!contenido) return;
+      contenido.addEventListener("touchstart", bloquearMapa, { passive: true });
+      contenido.addEventListener("pointerdown", bloquearMapa);
+    };
+
+    map.on("popupopen", alAbrir);
     window.addEventListener("touchend", liberarMapa);
     window.addEventListener("touchcancel", liberarMapa);
+    window.addEventListener("pointerup", liberarMapa);
+    window.addEventListener("pointercancel", liberarMapa);
 
     return () => {
-      el.removeEventListener("pointerdown", bloquearMapa);
-      el.removeEventListener("touchstart", bloquearMapa);
-      window.removeEventListener("pointerup", liberarMapa);
-      window.removeEventListener("pointercancel", liberarMapa);
+      map.off("popupopen", alAbrir);
       window.removeEventListener("touchend", liberarMapa);
       window.removeEventListener("touchcancel", liberarMapa);
+      window.removeEventListener("pointerup", liberarMapa);
+      window.removeEventListener("pointercancel", liberarMapa);
       liberarMapa();
     };
   }, [map]);
 
-  return (
-    <div
-      ref={ref}
-      style={{
-        maxHeight: "40vh",
-        overflowY: "auto",
-        touchAction: "pan-y",
-        overscrollBehavior: "contain",
-        WebkitOverflowScrolling: "touch",
-        paddingRight: "6px",
-      }}
-    >
-      {children}
-    </div>
-  );
+  return null;
 }
 
 export default function Mapa({
@@ -354,10 +338,12 @@ export default function Mapa({
       maxBoundsViscosity={1}
       zoomControl={false}
       style={{ height: "100%", width: "100%" }}
+      
     >
       <ControlarZoom habilitado={zoomHabilitado} />
       <RegistrarInteracciones onEvento={onEvento} />
       <AutoPanPopup />
+      <ScrollEnPopups /> 
       <CentrarEnUsuario ubicacion={ubicacionUsuario} solicitud={solicitudCentrado} />
       <ZoomAlNuevoPunto marcadores={marcadores} />
       <TileLayer
@@ -432,8 +418,8 @@ export default function Mapa({
                 }),
               }}
             >
-              <Popup autoPan={true} autoPanPadding={[50, 50]}>
-                <PopupConScroll>
+              <Popup autoPan={true} autoPanPadding={[50, 50]} maxWidth={280}>
+                <strong>{punto.nombre}</strong>
                 {punto.fecha && <p><strong>Fecha:</strong> {punto.fecha}</p>}
                 {punto.info && <p>{punto.info}</p>}
                 {punto.pregunta && <p><strong>Pregunta:</strong> {punto.pregunta}</p>}
@@ -462,7 +448,7 @@ export default function Mapa({
                 {punto.puntaje != null && (
                   <p style={{ marginTop: "8px" }}><strong>Puntaje:</strong> {punto.puntaje}</p>
                 )}
-                </PopupConScroll>
+
               </Popup>
             </Marker>
           );
