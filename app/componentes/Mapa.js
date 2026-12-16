@@ -241,6 +241,7 @@ function OpcionesRespuesta({ punto, onElegir }) {
 }
 
 function PopupConScroll({ children }) {
+  const map = useMap();
   const ref = useRef(null);
 
   useEffect(() => {
@@ -250,13 +251,32 @@ function PopupConScroll({ children }) {
     L.DomEvent.disableClickPropagation(el);
     L.DomEvent.disableScrollPropagation(el);
 
-    // Que el mapa no reciba los toques hechos dentro del popup
-    const detener = (e) => e.stopPropagation();
-    const eventos = ["touchstart", "touchmove", "pointerdown", "pointermove"];
-    eventos.forEach((ev) => el.addEventListener(ev, detener, { passive: true }));
+    const bloquearMapa = () => {
+      map.dragging.disable();
+      map.touchZoom.disable();
+    };
+    const liberarMapa = () => {
+      map.dragging.enable();
+      map.touchZoom.enable();
+    };
 
-    return () => eventos.forEach((ev) => el.removeEventListener(ev, detener));
-  }, []);
+    el.addEventListener("pointerdown", bloquearMapa);
+    el.addEventListener("touchstart", bloquearMapa, { passive: true });
+    window.addEventListener("pointerup", liberarMapa);
+    window.addEventListener("pointercancel", liberarMapa);
+    window.addEventListener("touchend", liberarMapa);
+    window.addEventListener("touchcancel", liberarMapa);
+
+    return () => {
+      el.removeEventListener("pointerdown", bloquearMapa);
+      el.removeEventListener("touchstart", bloquearMapa);
+      window.removeEventListener("pointerup", liberarMapa);
+      window.removeEventListener("pointercancel", liberarMapa);
+      window.removeEventListener("touchend", liberarMapa);
+      window.removeEventListener("touchcancel", liberarMapa);
+      liberarMapa();
+    };
+  }, [map]);
 
   return (
     <div
