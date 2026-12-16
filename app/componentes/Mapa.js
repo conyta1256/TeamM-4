@@ -3,7 +3,7 @@
 import { MapContainer, TileLayer, Marker, Popup, Circle, Polyline, useMap } from "react-leaflet";
 import { useEffect, useMemo, useRef, useState } from "react";
 import "leaflet/dist/leaflet.css";
-import L, { Map, map } from "leaflet";
+import L from "leaflet";
 
 delete L.Icon.Default.prototype._getIconUrl;
 L.Icon.Default.mergeOptions({
@@ -160,6 +160,49 @@ function AutoPanPopup() {
   return null;
 }
 
+// Hace que el dedo desplace el texto del popup y no el mapa.
+// Se aplica cada vez que se abre un popup.
+function ScrollEnPopups() {
+  const map = useMap();
+
+  useEffect(() => {
+    const alAbrir = (e) => {
+      const el = e.popup.getElement()?.querySelector(".leaflet-popup-content");
+      if (!el) return;
+
+      let inicioY = 0;
+
+      el.addEventListener(
+        "touchstart",
+        (ev) => {
+          inicioY = ev.touches[0].clientY;
+          ev.stopPropagation(); // el mapa no empieza a arrastrarse
+        },
+        { passive: true },
+      );
+
+      el.addEventListener(
+        "touchmove",
+        (ev) => {
+          const dy = ev.touches[0].clientY - inicioY;
+          const enElTope = el.scrollTop <= 0 && dy > 0;
+          const enElFinal = el.scrollTop + el.clientHeight >= el.scrollHeight - 1 && dy < 0;
+
+          // En el tope o en el final no se deja que el gesto pase al mapa (evita el rebote)
+          if ((enElTope || enElFinal) && ev.cancelable) ev.preventDefault();
+          ev.stopPropagation();
+        },
+        { passive: false },
+      );
+    };
+
+    map.on("popupopen", alAbrir);
+    return () => map.off("popupopen", alAbrir);
+  }, [map]);
+
+  return null;
+}
+
 // Mueve el mapa a la ubicación del usuario cuando cambia `solicitud`
 function CentrarEnUsuario({ ubicacion, solicitud }) {
   const map = useMap();
@@ -240,35 +283,6 @@ function OpcionesRespuesta({ punto, onElegir }) {
   );
 }
 
-function SinReboteEnPopups() {
-  const map = useMap();
-
-  useEffect(() => {
-    const alAbrir = (e) => {
-      const el = e.popup.getElement()?.querySelector(".leaflet-popup-content");
-      if (!el) return;
-
-      let inicioY = 0;
-      el.addEventListener("touchstart", (ev) => {
-        inicioY = ev.touches[0].clientY;
-      }, { passive: true });
-
-      el.addEventListener("touchmove", (ev) => {
-        const dy = ev.touches[0].clientY - inicioY;
-        const enElTope = el.scrollTop <= 0 && dy > 0;
-        const enElFinal = el.scrollTop + el.clientHeight >= el.scrollHeight - 1 && dy < 0;
-        if ((enElTope || enElFinal) && ev.cancelable) ev.preventDefault();
-        ev.stopPropagation(); // el mapa no recibe este movimiento
-      }, { passive: false });
-    };
-
-    map.on("popupopen", alAbrir);
-    return () => map.off("popupopen", alAbrir);
-  }, [map]);
-
-  return null;
-}
-
 export default function Mapa({
   marcadores = [],
   zoomHabilitado = false,
@@ -328,12 +342,11 @@ export default function Mapa({
       maxBoundsViscosity={1}
       zoomControl={false}
       style={{ height: "100%", width: "100%" }}
-      
     >
       <ControlarZoom habilitado={zoomHabilitado} />
       <RegistrarInteracciones onEvento={onEvento} />
       <AutoPanPopup />
-      <SinReboteEnPopups /> 
+      <ScrollEnPopups />
       <CentrarEnUsuario ubicacion={ubicacionUsuario} solicitud={solicitudCentrado} />
       <ZoomAlNuevoPunto marcadores={marcadores} />
       <TileLayer
@@ -384,7 +397,6 @@ export default function Mapa({
           const feedback = mensajesFeedback[punto.id];
           const estado = estadosPuntos[punto.id];
           const yaRespondido = punto.respondido || estado === "correcto";
-          
 
           let iconoActual = ICONO_PREGUNTA;
           if (yaRespondido) {
@@ -438,7 +450,6 @@ export default function Mapa({
                 {punto.puntaje != null && (
                   <p style={{ marginTop: "8px" }}><strong>Puntaje:</strong> {punto.puntaje}</p>
                 )}
-
               </Popup>
             </Marker>
           );
