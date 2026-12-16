@@ -170,30 +170,10 @@ function ScrollEnPopups() {
       const el = e.popup.getElement()?.querySelector(".leaflet-popup-content");
       if (!el) return;
 
-      let inicioY = 0;
-
-      el.addEventListener(
-        "touchstart",
-        (ev) => {
-          inicioY = ev.touches[0].clientY;
-          ev.stopPropagation(); // el mapa no empieza a arrastrarse
-        },
-        { passive: true },
-      );
-
-      el.addEventListener(
-        "touchmove",
-        (ev) => {
-          const dy = ev.touches[0].clientY - inicioY;
-          const enElTope = el.scrollTop <= 0 && dy > 0;
-          const enElFinal = el.scrollTop + el.clientHeight >= el.scrollHeight - 1 && dy < 0;
-
-          // En el tope o en el final no se deja que el gesto pase al mapa (evita el rebote)
-          if ((enElTope || enElFinal) && ev.cancelable) ev.preventDefault();
-          ev.stopPropagation();
-        },
-        { passive: false },
-      );
+      // El mapa no recibe los toques hechos dentro del popup.
+      // El scroll del texto lo maneja el navegador solo.
+      el.addEventListener("touchstart", (ev) => ev.stopPropagation(), { passive: true });
+      el.addEventListener("touchmove", (ev) => ev.stopPropagation(), { passive: true });
     };
 
     map.on("popupopen", alAbrir);
