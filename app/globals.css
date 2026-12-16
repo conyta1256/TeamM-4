@@ -67,6 +67,5 @@ body {
   max-height: 40vh;
   overflow-y: auto;
   touch-action: pan-y;
-  overscroll-behavior: contain;
-  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: none;
 }

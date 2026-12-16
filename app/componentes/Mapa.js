@@ -240,40 +240,30 @@ function OpcionesRespuesta({ punto, onElegir }) {
   );
 }
 
-function ScrollEnPopups() {
+function SinReboteEnPopups() {
   const map = useMap();
 
   useEffect(() => {
-    const bloquearMapa = () => {
-      map.dragging.disable();
-      map.touchZoom.disable();
-    };
-    const liberarMapa = () => {
-      map.dragging.enable();
-      map.touchZoom.enable();
-    };
-
     const alAbrir = (e) => {
-      const contenido = e.popup.getElement()?.querySelector(".leaflet-popup-content");
-      if (!contenido) return;
-      contenido.addEventListener("touchstart", bloquearMapa, { passive: true });
-      contenido.addEventListener("pointerdown", bloquearMapa);
+      const el = e.popup.getElement()?.querySelector(".leaflet-popup-content");
+      if (!el) return;
+
+      let inicioY = 0;
+      el.addEventListener("touchstart", (ev) => {
+        inicioY = ev.touches[0].clientY;
+      }, { passive: true });
+
+      el.addEventListener("touchmove", (ev) => {
+        const dy = ev.touches[0].clientY - inicioY;
+        const enElTope = el.scrollTop <= 0 && dy > 0;
+        const enElFinal = el.scrollTop + el.clientHeight >= el.scrollHeight - 1 && dy < 0;
+        if ((enElTope || enElFinal) && ev.cancelable) ev.preventDefault();
+        ev.stopPropagation(); // el mapa no recibe este movimiento
+      }, { passive: false });
     };
 
     map.on("popupopen", alAbrir);
-    window.addEventListener("touchend", liberarMapa);
-    window.addEventListener("touchcancel", liberarMapa);
-    window.addEventListener("pointerup", liberarMapa);
-    window.addEventListener("pointercancel", liberarMapa);
-
-    return () => {
-      map.off("popupopen", alAbrir);
-      window.removeEventListener("touchend", liberarMapa);
-      window.removeEventListener("touchcancel", liberarMapa);
-      window.removeEventListener("pointerup", liberarMapa);
-      window.removeEventListener("pointercancel", liberarMapa);
-      liberarMapa();
-    };
+    return () => map.off("popupopen", alAbrir);
   }, [map]);
 
   return null;
@@ -343,7 +333,7 @@ export default function Mapa({
       <ControlarZoom habilitado={zoomHabilitado} />
       <RegistrarInteracciones onEvento={onEvento} />
       <AutoPanPopup />
-      <ScrollEnPopups /> 
+      <SinReboteEnPopups /> 
       <CentrarEnUsuario ubicacion={ubicacionUsuario} solicitud={solicitudCentrado} />
       <ZoomAlNuevoPunto marcadores={marcadores} />
       <TileLayer
